@@ -694,3 +694,28 @@ mark {
     object-fit: contain;
     display: block;
 }
+
+
+/* =========================================
+   ONLINE / OFFLINE DATABASE STATUS
+========================================= */
+
+.connection-status {
+    display: inline-block;
+    margin-top: 10px;
+    padding: 7px 14px;
+    border-radius: 30px;
+    font-size: 13px;
+    font-weight: bold;
+    background: rgba(255,255,255,.75);
+    box-shadow: 0 5px 15px rgba(0,0,0,.05);
+}
+
+.connection-status.online {
+    color: #2E7D32;
+}
+
+.connection-status.offline {
+    color: #C62828;
+    background: #FFF0F0;
+}

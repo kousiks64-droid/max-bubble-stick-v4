@@ -79,6 +79,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     displayRecentDealers();
 
+    updateConnectionStatus(navigator.onLine);
+
     loadDealerDatabase();
 
 });
@@ -89,6 +91,16 @@ document.addEventListener("DOMContentLoaded", () => {
 ========================================================= */
 
 async function loadDealerDatabase() {
+
+    // If there is no internet, immediately use the last saved copy.
+    if (!navigator.onLine) {
+        if (loadLocalDealerDatabase()) {
+            showOfflineDatabaseReady();
+        } else {
+            showDatabaseError(true);
+        }
+        return;
+    }
 
     setLoading(true, "Loading Dealer Database...");
 
@@ -103,30 +115,25 @@ async function loadDealerDatabase() {
         );
 
         if (!response.ok) {
-
-            throw new Error(
-                `Server returned ${response.status}`
-            );
-
+            throw new Error(`Server returned ${response.status}`);
         }
 
         const data = await response.json();
 
         if (!Array.isArray(data)) {
-
-            throw new Error(
-                "Invalid database format"
-            );
-
+            throw new Error("Invalid database format");
         }
 
         dealers = normalizeDealers(data);
 
+        // Save a complete local copy for offline rate searching.
+        saveLocalDealerDatabase(dealers);
+
         searchResults = dealers.slice();
 
         updateDashboard();
-
         setLoading(false);
+        updateConnectionStatus(true);
 
         showDatabaseReady();
 
@@ -134,16 +141,16 @@ async function loadDealerDatabase() {
 
     catch (error) {
 
-        console.error(
-            "Database Error:",
-            error
-        );
+        console.error("Database Error:", error);
 
-        setLoading(
-            false
-        );
-
-        showDatabaseError();
+        // Internet may have disappeared while the request was running.
+        if (loadLocalDealerDatabase()) {
+            setLoading(false);
+            showOfflineDatabaseReady();
+        } else {
+            setLoading(false);
+            showDatabaseError(false);
+        }
 
     }
 
@@ -1379,9 +1386,186 @@ function setLoading(
 
 function showDatabaseReady() {
 
+    updateConnectionStatus(true);
+
     showToast(
-        `🟢 Database loaded • ${dealers.length} dealers`
+        `🟢 Database updated • ${dealers.length} dealers saved offline`
     );
+
+}
+
+
+/* =========================================================
+   OFFLINE DATABASE
+========================================================= */
+
+const LOCAL_DATABASE_KEY = "maxBubbleDealerDatabase";
+const LOCAL_DATABASE_TIME_KEY = "maxBubbleDealerDatabaseTime";
+
+
+function saveLocalDealerDatabase(data) {
+
+    try {
+
+        localStorage.setItem(
+            LOCAL_DATABASE_KEY,
+            JSON.stringify(data)
+        );
+
+        localStorage.setItem(
+            LOCAL_DATABASE_TIME_KEY,
+            new Date().toISOString()
+        );
+
+    }
+
+    catch (error) {
+
+        console.warn(
+            "Unable to save local dealer database:",
+            error
+        );
+
+    }
+
+}
+
+
+function loadLocalDealerDatabase() {
+
+    try {
+
+        const stored =
+            localStorage.getItem(
+                LOCAL_DATABASE_KEY
+            );
+
+        if (!stored) return false;
+
+        const data = JSON.parse(stored);
+
+        if (!Array.isArray(data) || !data.length) {
+            return false;
+        }
+
+        dealers = normalizeDealers(data);
+        searchResults = dealers.slice();
+
+        updateDashboard();
+
+        return dealers.length > 0;
+
+    }
+
+    catch (error) {
+
+        console.warn(
+            "Unable to read local dealer database:",
+            error
+        );
+
+        return false;
+
+    }
+
+}
+
+
+function getLocalDatabaseTime() {
+
+    try {
+
+        return localStorage.getItem(
+            LOCAL_DATABASE_TIME_KEY
+        ) || "";
+
+    }
+
+    catch (error) {
+
+        return "";
+
+    }
+
+}
+
+
+function showOfflineDatabaseReady() {
+
+    updateConnectionStatus(false);
+
+    const savedTime = getLocalDatabaseTime();
+
+    let timeText = "";
+
+    if (savedTime) {
+
+        const date = new Date(savedTime);
+
+        if (!Number.isNaN(date.getTime())) {
+
+            timeText =
+                " • Saved " +
+                date.toLocaleString("en-IN");
+
+        }
+
+    }
+
+    showToast(
+        `🔴 Offline • Using saved rates${timeText}`
+    );
+
+}
+
+
+/* =========================================================
+   CONNECTION STATUS
+========================================================= */
+
+function updateConnectionStatus(online) {
+
+    const status =
+        document.getElementById("connectionStatus");
+
+    if (!status) return;
+
+    const savedTime = getLocalDatabaseTime();
+
+    if (online) {
+
+        status.textContent =
+            "🟢 Online • Google Sheets";
+
+        status.className =
+            "connection-status online";
+
+    }
+    else {
+
+        let text =
+            "🔴 Offline • Using saved rates";
+
+        if (savedTime) {
+
+            const date = new Date(savedTime);
+
+            if (!Number.isNaN(date.getTime())) {
+
+                text +=
+                    " • " +
+                    date.toLocaleString("en-IN");
+
+            }
+
+        }
+
+        status.textContent = text;
+
+        status.className =
+            "connection-status offline";
+
+    }
 
 }
 
@@ -1390,14 +1574,11 @@ function showDatabaseReady() {
    DATABASE ERROR
 ========================================================= */
 
-function showDatabaseError() {
+function showDatabaseError(offline = false) {
 
     if (!loading) return;
 
-
-    loading.style.display =
-        "block";
-
+    loading.style.display = "block";
 
     loading.innerHTML = `
 
@@ -1405,19 +1586,22 @@ function showDatabaseError() {
             font-size:42px;
             margin-bottom:10px;
         ">
-            ⚠️
+            ${offline ? "🔴" : "⚠️"}
         </div>
 
         <h3>
-            Unable to load Dealer Database
+            ${offline
+                ? "No saved rate database found"
+                : "Unable to load Dealer Database"}
         </h3>
 
         <p style="
             margin-top:8px;
             font-size:14px;
         ">
-            Please check your internet connection
-            and try again.
+            ${offline
+                ? "Connect to the internet once to download the rates. After that, this device can search them offline."
+                : "Please check your internet connection and try again."}
         </p>
 
         <button
@@ -1719,8 +1903,10 @@ window.addEventListener(
     "online",
     () => {
 
+        updateConnectionStatus(true);
+
         showToast(
-            "🟢 Internet connection restored"
+            "🟢 Internet restored • Updating rates..."
         );
 
         loadDealerDatabase();
@@ -1733,9 +1919,20 @@ window.addEventListener(
     "offline",
     () => {
 
-        showToast(
-            "🔴 You are offline"
-        );
+        updateConnectionStatus(false);
+
+        if (dealers.length) {
+
+            showToast(
+                "🔴 Offline • Saved rates are available"
+            );
+
+        }
+        else {
+
+            loadDealerDatabase();
+
+        }
 
     }
 );

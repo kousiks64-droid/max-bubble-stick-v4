@@ -1,10 +1,9 @@
 /* ==========================================
    MAX BUBBLE STICK
-   Dealer Price Manager V4
-   Service Worker
+   Dealer Price Manager V4 - OFFLINE
 ========================================== */
 
-const CACHE_NAME = "dealer-price-manager-v4";
+const CACHE_NAME = "dealer-price-manager-v4-offline-1";
 
 const FILES_TO_CACHE = [
     "./",
@@ -12,121 +11,82 @@ const FILES_TO_CACHE = [
     "./style.css",
     "./script.js",
     "./config.js",
-    "./manifest.json"
+    "./manifest.json",
+    "./logo.png",
+    "./assets/logo.png"
 ];
 
-/* ------------------------------
-   INSTALL
-------------------------------- */
-
 self.addEventListener("install", event => {
-
     event.waitUntil(
-
         caches.open(CACHE_NAME)
-
-        .then(cache => {
-
-            return cache.addAll(FILES_TO_CACHE);
-
-        })
-
+            .then(cache => cache.addAll(FILES_TO_CACHE))
     );
-
     self.skipWaiting();
-
 });
-
-/* ------------------------------
-   ACTIVATE
-------------------------------- */
 
 self.addEventListener("activate", event => {
-
     event.waitUntil(
-
-        caches.keys()
-
-        .then(keys => {
-
-            return Promise.all(
-
+        caches.keys().then(keys =>
+            Promise.all(
                 keys.map(key => {
-
                     if (key !== CACHE_NAME) {
-
                         return caches.delete(key);
-
                     }
-
                 })
-
-            );
-
-        })
-
+            )
+        )
     );
-
     self.clients.claim();
-
 });
-
-/* ------------------------------
-   FETCH
-------------------------------- */
 
 self.addEventListener("fetch", event => {
 
     if (event.request.method !== "GET") return;
 
+    const url = new URL(event.request.url);
+
+    // The live Google Apps Script database is handled by script.js.
+    // We do not replace it with a stale service-worker response.
+    if (url.origin !== self.location.origin) {
+        return;
+    }
+
     event.respondWith(
+        caches.match(event.request).then(cached => {
 
-        caches.match(event.request)
-
-        .then(response => {
-
-            if (response) {
-
-                return response;
-
+            if (cached) {
+                return cached;
             }
 
             return fetch(event.request)
+                .then(networkResponse => {
 
-            .then(networkResponse => {
+                    if (
+                        networkResponse &&
+                        networkResponse.status === 200
+                    ) {
 
-                if (
+                        const clone =
+                            networkResponse.clone();
 
-                    networkResponse &&
+                        caches.open(CACHE_NAME)
+                            .then(cache =>
+                                cache.put(
+                                    event.request,
+                                    clone
+                                )
+                            );
 
-                    networkResponse.status === 200
+                    }
 
-                ) {
+                    return networkResponse;
 
-                    const clone = networkResponse.clone();
-
-                    caches.open(CACHE_NAME)
-
-                    .then(cache => {
-
-                        cache.put(event.request, clone);
-
-                    });
-
-                }
-
-                return networkResponse;
-
-            });
-
-        })
-
-        .catch(() => {
-
-            return caches.match("./index.html");
+                })
+                .catch(() =>
+                    caches.match("./index.html")
+                );
 
         })
-
     );
 
 });
